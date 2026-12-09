@@ -44,54 +44,65 @@ begin
   end;
 end;
 
-procedure ConfigureSessionTask(Remove: Boolean);
+procedure ConfigureSessionTask(Remove: Boolean; var Operation: string);
 var
   Service, Root, Existing, Definition, Principal, Settings, Triggers, Trigger, Actions, Action: Variant;
   ScriptPath, HostPath: string;
 begin
+  Operation := 'connect to Task Scheduler';
   Service := {#SessionSchedulerFactory};
   Service.Connect;
+  Operation := 'find the task in the root folder';
   Root := Service.GetFolder('\');
   Existing := FindSessionTask(Root);
   if Remove then
   begin
+    Operation := 'delete the registered task';
     if not VarIsEmpty(Existing) then
       Root.DeleteTask(SessionTaskName, 0);
     exit;
   end;
 
+  Operation := 'locate Windows PowerShell and the installed script';
   ScriptPath := ExpandConstant(SessionPayload);
   HostPath := ExpandConstant('{win}\System32\WindowsPowerShell\v1.0\powershell.exe');
   if not FileExists(ScriptPath) then RaiseException('Missing script: ' + ScriptPath);
   if not FileExists(HostPath) then RaiseException('Missing Windows PowerShell: ' + HostPath);
+  Operation := 'create the task definition';
   Definition := Service.NewTask(0);
+  Operation := 'set the interactive group principal';
   Principal := Definition.Principal;
   Principal.GroupId := InteractiveGroupSid;
   Principal.RunLevel := 0; // TASK_RUNLEVEL_LUA
+  Operation := 'set the instance, power and execution settings';
   Settings := Definition.Settings;
   Settings.MultipleInstances := 0; // TASK_INSTANCES_PARALLEL
   Settings.DisallowStartIfOnBatteries := False;
   Settings.StopIfGoingOnBatteries := False;
   Settings.ExecutionTimeLimit := 'PT1M';
   if not VarIsEmpty(Existing) then Settings.Enabled := Existing.Enabled;
+  Operation := 'create the logon trigger';
   Triggers := Definition.Triggers;
   Trigger := Triggers.Create(9);  // TASK_TRIGGER_LOGON; no user filter
+  Operation := 'create the remote-connect trigger';
   Trigger := Triggers.Create(11); // TASK_TRIGGER_SESSION_STATE_CHANGE
   Trigger.StateChange := 3;       // TASK_REMOTE_CONNECT
+  Operation := 'set the PowerShell action';
   Actions := Definition.Actions;
   Action := Actions.Create(0); // TASK_ACTION_EXEC
   Action.Path := HostPath;
   Action.Arguments := '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + ScriptPath + '"';
   // TASK_CREATE_OR_UPDATE, TASK_LOGON_GROUP. No account password is stored.
+  Operation := 'register the definition for the interactive group';
   Root.RegisterTaskDefinition(SessionTaskName, Definition, 6, InteractiveGroupSid, Null, 4);
 end;
 
 procedure RemoveSessionTask;
 var
-  MessageText: string;
+  MessageText, Operation: string;
 begin
   try
-    ConfigureSessionTask(True);
+    ConfigureSessionTask(True, Operation);
   except
     // Legacy and maintenance-only installs have neither a payload nor a scheduled task.
     // Check the task store as well, in case someone removed the script by hand.
@@ -99,7 +110,7 @@ begin
        not FileExists(ExpandConstant('{sys}\Tasks\' + SessionTaskName)) and
        not RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\' + SessionTaskName) then
       exit;
-    MessageText := 'Could not remove the RDP session optimization task. Check Task Scheduler and retry uninstall.' + #13#10 +
+    MessageText := 'Could not ' + Operation + '. Check Task Scheduler and retry uninstall.' + #13#10 +
       GetExceptionMessage;
     Log(MessageText);
     SuppressibleMsgBox(MessageText, mbError, MB_OK, IDOK);
@@ -110,7 +121,7 @@ end;
 <event('CurStepChanged')>
 procedure SessionTaskSetupStep(Step: TSetupStep);
 var
-  ScriptPath, MessageText: string;
+  ScriptPath, MessageText, Operation: string;
 begin
   if (Step = ssInstall) and (SelectedInstallMode = installModeUninstall) then
   begin
@@ -123,11 +134,11 @@ begin
   if (Step = ssPostInstall) and ShouldInstallSessionTask then
   begin
     try
-      ConfigureSessionTask(False);
+      ConfigureSessionTask(False, Operation);
       Log('Registered scheduled task: ' + SessionTaskName);
     except
       SessionTaskInstallFailed := True;
-      MessageText := 'Setup could not register the RDP session optimization task. Check Task Scheduler and rerun Setup.' + #13#10 +
+      MessageText := 'RDP session optimization: could not ' + Operation + '. Check Task Scheduler and rerun Setup.' + #13#10 +
         GetExceptionMessage;
       Log(MessageText);
       SuppressibleMsgBox(MessageText, mbError, MB_OK, IDOK);

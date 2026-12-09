@@ -47,7 +47,8 @@ end;
 procedure ConfigureSessionTask(Remove: Boolean; var Operation: string);
 var
   Service, Root, Existing, Definition, Principal, Settings, Triggers, Trigger, Actions, Action: Variant;
-  ScriptPath, HostPath, TaskXml: string;
+  ScriptPath, HostPath, TaskXml, XmlFile: string;
+  ExitCode: Integer;
 begin
   Operation := 'connect to Task Scheduler';
   Service := {#SessionSchedulerFactory};
@@ -92,16 +93,21 @@ begin
   Action := Actions.Create(0); // TASK_ACTION_EXEC
   Action.Path := HostPath;
   Action.Arguments := '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + ScriptPath + '"';
-  // Pass the definition as text across the Pascal Script automation boundary.
-  Operation := 'serialize the task definition';
+  // schtasks imports the definition using its group principal and default task security.
+  Operation := 'write the task definition';
   TaskXml := Definition.XmlText;
-  Operation := 'register the definition for the interactive group';
+  StringChangeEx(TaskXml, 'encoding="UTF-16"', 'encoding="UTF-8"', False);
+  XmlFile := ExpandConstant('{tmp}\RDPWrapKit-SessionTask.xml');
   try
-    // TASK_CREATE_OR_UPDATE, TASK_LOGON_GROUP. No account password is stored.
-    Existing := Root.RegisterTask(SessionTaskName, TaskXml, 6, InteractiveGroupSid, Unassigned, 4, '');
-  except
-    Log('Task Scheduler rejected this definition: ' + TaskXml);
-    RaiseLastException;
+    if not SaveStringToFile(XmlFile, Utf8Encode(TaskXml), False) then
+      RaiseException('Could not write ' + XmlFile);
+    Operation := 'register the definition for the interactive group';
+    if not ExecAndLogOutput(ExpandConstant('{sys}\schtasks.exe'),
+      '/Create /TN "' + SessionTaskName + '" /XML "' + XmlFile + '" /F',
+      '', SW_HIDE, ewWaitUntilTerminated, ExitCode, nil) then RaiseException(SysErrorMessage(ExitCode));
+    if ExitCode <> 0 then RaiseException('schtasks.exe returned ' + IntToStr(ExitCode));
+  finally
+    DeleteFile(XmlFile);
   end;
 end;
 

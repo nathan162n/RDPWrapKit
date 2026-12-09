@@ -47,7 +47,7 @@ end;
 procedure ConfigureSessionTask(Remove: Boolean; var Operation: string);
 var
   Service, Root, Existing, Definition, Principal, Settings, Triggers, Trigger, Actions, Action: Variant;
-  ScriptPath, HostPath: string;
+  ScriptPath, HostPath, TaskXml: string;
 begin
   Operation := 'connect to Task Scheduler';
   Service := {#SessionSchedulerFactory};
@@ -92,12 +92,15 @@ begin
   Action := Actions.Create(0); // TASK_ACTION_EXEC
   Action.Path := HostPath;
   Action.Arguments := '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + ScriptPath + '"';
-  // TASK_CREATE_OR_UPDATE, TASK_LOGON_GROUP. No account password is stored.
+  // Pass the definition as text across the Pascal Script automation boundary.
+  Operation := 'serialize the task definition';
+  TaskXml := Definition.XmlText;
   Operation := 'register the definition for the interactive group';
   try
-    Root.RegisterTaskDefinition(SessionTaskName, Definition, 6, InteractiveGroupSid, Unassigned, 4, '');
+    // TASK_CREATE_OR_UPDATE, TASK_LOGON_GROUP. No account password is stored.
+    Root.RegisterTask(SessionTaskName, TaskXml, 6, InteractiveGroupSid, Unassigned, 4, '');
   except
-    Log('Task Scheduler rejected this definition: ' + Definition.XmlText);
+    Log('Task Scheduler rejected this definition: ' + TaskXml);
     RaiseLastException;
   end;
 end;

@@ -27,18 +27,7 @@ function Run-Setup([string] $Exe, [string[]] $Options = @(), [switch] $ExpectFai
         $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $log)) + $Options
         $process = Start-Process -FilePath $Exe -ArgumentList $options -Wait -PassThru
         if (($process.ExitCode -ne 0) -ne $ExpectFailure.IsPresent) {
-            $output = Get-Content -Raw -LiteralPath $log
-            Write-Output $output
-            # Preserve the Scheduler HRESULT when Inno's late-bound COM error has no description.
-            $xml = [regex]::Match($output, '(?s)Task Scheduler rejected this definition: (.*?</Task>)')
-            if ($xml.Success) {
-                $diagnosticTask = "$taskName $([guid]::NewGuid())"
-                try {
-                    $null = $root.RegisterTask($diagnosticTask, $xml.Groups[1].Value, 6, 'S-1-5-4', $null, 4, '')
-                    Write-Output 'Windows PowerShell registered the same definition successfully.'
-                    $root.DeleteTask($diagnosticTask, 0)
-                } catch { Write-Output $_.Exception.ToString() }
-            }
+            Get-Content -LiteralPath $log
             throw "$Exe exited with $($process.ExitCode)"
         }
     } finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }

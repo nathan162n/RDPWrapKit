@@ -98,7 +98,7 @@ begin
   Operation := 'register the definition for the interactive group';
   try
     // TASK_CREATE_OR_UPDATE, TASK_LOGON_GROUP. No account password is stored.
-    Root.RegisterTask(SessionTaskName, TaskXml, 6, InteractiveGroupSid, Unassigned, 4, '');
+    Existing := Root.RegisterTask(SessionTaskName, TaskXml, 6, InteractiveGroupSid, Unassigned, 4, '');
   except
     Log('Task Scheduler rejected this definition: ' + TaskXml);
     RaiseLastException;

@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 $taskName = 'RDPWrapKit Session Optimization Test'
 $directory = Join-Path $env:ProgramFiles $taskName
 $payload = Join-Path $directory 'Optimize-RdpSession.ps1'
+$uninstaller = Join-Path $directory 'unins000.exe'
+$offline = '/SchedulerOffline=1'
 $service = New-Object -ComObject Schedule.Service
 $service.Connect()
 $root = $service.GetFolder('\')
@@ -19,10 +21,10 @@ function Check([bool] $Condition, [string] $Name) {
     $script:passed++
     Write-Output "PASS $Name"
 }
-function Run-Setup([string] $Exe, [string[]] $Options = @()) {
+function Run-Setup([string] $Exe, [string[]] $Options = @(), [switch] $ExpectFailure) {
     $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') + $Options
     $process = Start-Process -FilePath $Exe -ArgumentList $options -Wait -PassThru
-    if ($process.ExitCode -ne 0) { throw "$Exe exited with $($process.ExitCode)" }
+    if (($process.ExitCode -ne 0) -ne $ExpectFailure.IsPresent) { throw "$Exe exited with $($process.ExitCode)" }
 }
 if ((Find-Task) -or (Test-Path -LiteralPath $directory)) { throw 'Test installation already exists.' }
 try {
@@ -30,6 +32,10 @@ try {
         Run-Setup $Setup "/Mode=$mode"
         Check (-not (Find-Task) -and -not (Test-Path -LiteralPath $payload)) "mode $mode skips the hook"
     }
+    Run-Setup $Setup @('/Mode=3', $offline)
+    Check (-not (Find-Task)) 'wizard can remove a legacy installation without Task Scheduler'
+    Run-Setup $uninstaller $offline
+    Check (-not (Find-Task)) 'maintenance-only uninstaller succeeds without Task Scheduler'
     Run-Setup $Setup
     $task = Find-Task
     Check (($null -ne $task) -and (Test-Path -LiteralPath $payload)) 'Setup installs task and script'
@@ -52,14 +58,21 @@ try {
     $task.Enabled = $false
     Run-Setup $Setup
     Check (-not (Find-Task).Enabled) 'repair preserves machine-wide disable'
+    Run-Setup $Setup @('/Mode=3', $offline) -ExpectFailure
+    Check ((Find-Task) -and (Test-Path -LiteralPath $payload)) 'wizard stops with the owned task and script intact'
+    Run-Setup $uninstaller $offline -ExpectFailure
+    Check ((Find-Task) -and (Test-Path -LiteralPath $payload)) 'standard uninstall stops with the owned task and script intact'
+    Remove-Item -LiteralPath $payload
+    Run-Setup $Setup @('/Mode=3', $offline) -ExpectFailure
+    Check ([bool](Find-Task)) 'an owned task still protects removal after manual deletion of the script'
+    Run-Setup $Setup
     Run-Setup $Setup '/Mode=3'
     Check (-not (Find-Task) -and -not (Test-Path -LiteralPath $payload)) 'wizard uninstall removes task and script'
     Run-Setup $Setup
-    Run-Setup (Join-Path $directory 'unins000.exe')
+    Run-Setup $uninstaller
     Check (-not (Find-Task) -and -not (Test-Path -LiteralPath $payload)) 'standard uninstall removes task and script'
 } finally {
     if (Find-Task) { $root.DeleteTask($taskName, 0) }
-    $uninstaller = Join-Path $directory 'unins000.exe'
     if (Test-Path -LiteralPath $uninstaller) { Run-Setup $uninstaller }
 }
 Write-Output "$passed installer lifecycle tests passed."

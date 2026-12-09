@@ -5,6 +5,9 @@
 #ifndef SessionTaskName
   #define SessionTaskName "RDPWrapKit Session Optimization"
 #endif
+#ifndef SessionSchedulerFactory
+  #define SessionSchedulerFactory "CreateOleObject('Schedule.Service')"
+#endif
 
 [Files]
 Source: "{#ExtractFilePath(__PATHFILENAME__)}Optimize-RdpSession.ps1"; DestDir: "{#SessionScriptDir}"; Flags: ignoreversion; Check: ShouldInstallSessionTask
@@ -46,7 +49,7 @@ var
   Service, Root, Existing, Definition, Principal, Settings, Triggers, Trigger, Actions, Action: Variant;
   ScriptPath, HostPath: string;
 begin
-  Service := CreateOleObject('Schedule.Service');
+  Service := {#SessionSchedulerFactory};
   Service.Connect;
   Root := Service.GetFolder('\');
   Existing := FindSessionTask(Root);
@@ -90,8 +93,14 @@ begin
   try
     ConfigureSessionTask(True);
   except
-    MessageText := 'Could not remove the RDP session optimization task. Check Task Scheduler and retry uninstall.' +
-      #13#10 + GetExceptionMessage;
+    // Legacy and maintenance-only installs have neither a payload nor a scheduled task.
+    // Check the task store as well, in case someone removed the script by hand.
+    if not FileExists(ExpandConstant(SessionPayload)) and
+       not FileExists(ExpandConstant('{sys}\Tasks\' + SessionTaskName)) and
+       not RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\' + SessionTaskName) then
+      exit;
+    MessageText := 'Could not remove the RDP session optimization task. Check Task Scheduler and retry uninstall.' + #13#10 +
+      GetExceptionMessage;
     Log(MessageText);
     SuppressibleMsgBox(MessageText, mbError, MB_OK, IDOK);
     Abort; // Both uninstall entry points are still before file removal.
@@ -118,8 +127,8 @@ begin
       Log('Registered scheduled task: ' + SessionTaskName);
     except
       SessionTaskInstallFailed := True;
-      MessageText := 'Setup could not register the RDP session optimization task. Check Task Scheduler and rerun Setup.' +
-        #13#10 + GetExceptionMessage;
+      MessageText := 'Setup could not register the RDP session optimization task. Check Task Scheduler and rerun Setup.' + #13#10 +
+        GetExceptionMessage;
       Log(MessageText);
       SuppressibleMsgBox(MessageText, mbError, MB_OK, IDOK);
     end;

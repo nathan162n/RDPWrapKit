@@ -31,7 +31,7 @@ The task runs Windows PowerShell with the interactive user's ordinary permission
 In Task Scheduler, check **Last Run Time** after signing in or reconnecting. **Last Run Result** is zero after successful tuning, a console skip or a user opt-out. A failed protocol query or setting produces a nonzero result. To see the error in the affected desktop, run the task's script from PowerShell.
 
 ```powershell
-& "$env:ProgramW6432\RDPWrapKit\Optimize-RdpSession.ps1"
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$env:ProgramW6432\RDPWrapKit\Optimize-RdpSession.ps1"
 ```
 
 On a multi-user host, check both RDP desktops separately. Verify a fresh sign-in and a disconnect/reconnect with a second account still signed in. A new console sign-in should retain its saved animation preferences.

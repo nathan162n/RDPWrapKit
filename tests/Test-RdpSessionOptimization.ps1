@@ -1,4 +1,4 @@
-# Run with Windows PowerShell 5.1 or PowerShell 7. Only the Win32 calls are simulated.
+# Run with Windows PowerShell 5.1 or PowerShell 7. The Windows smoke check sends real notifications.
 $ErrorActionPreference = 'Stop'
 $payload = Join-Path (Split-Path $PSScriptRoot) 'scripts/Optimize-RdpSession.ps1'
 if (-not (Test-Path -LiteralPath $payload)) { throw 'The session optimization payload is missing.' }
@@ -11,6 +11,7 @@ class SimulatedSession {
     static [bool] $QuerySucceeded
     static [bool] $NullBuffer
     static [int] $FailedAction
+    static [int] $FailedNotification
     static [string[]] $Calls
 
     static [bool] WTSQuerySessionInformationW([IntPtr] $server, [int] $session, [int] $field, [ref] $buffer, [ref] $bytes) {
@@ -37,6 +38,11 @@ class SimulatedSession {
         [SimulatedSession]::Calls += "effect $action $size $($info.Value.cbSize) $($info.Value.iMinAnimate) $flags"
         return $action -ne [SimulatedSession]::FailedAction
     }
+
+    static [bool] SendNotifyMessageW([IntPtr] $window, [int] $message, [IntPtr] $action, [IntPtr] $data) {
+        [SimulatedSession]::Calls += "notify $window $message $action $data"
+        return $action.ToInt32() -ne [SimulatedSession]::FailedNotification
+    }
 }
 
 function Get-RdpSessionApi { [SimulatedSession] }
@@ -61,7 +67,11 @@ try {
     $normal = @('query 0 -1 16', 'free')
     # SPI_SETCLIENTAREAANIMATION(FALSE), SPI_SETANIMATION(sizeof(ANIMATIONINFO), {8, 0}).
     # Both flags arguments must be zero so neither preference is written to the profile.
-    $tuned = $normal + @('effect 4163 0 0 0', 'effect 73 8 8 0 0')
+    $client = 'effect 4163 0 0 0'
+    $window = 'effect 73 8 8 0 0'
+    $notifyClient = 'notify 65535 26 4163 0'
+    $notifyWindow = 'notify 65535 26 73 0'
+    $tuned = $normal + @($client, $notifyClient, $window, $notifyWindow)
     [SimulatedSession]::Bytes = 2
     [SimulatedSession]::QuerySucceeded = $true
     [SimulatedSession]::Protocol = 0
@@ -80,11 +90,16 @@ try {
     Test-Session 'failed protocol query' @('query 0 -1 16') $true
     [SimulatedSession]::QuerySucceeded = $true
     [SimulatedSession]::NullBuffer = $false
-    foreach ($action in 4163, 73) {
-        [SimulatedSession]::FailedAction = $action
-        Test-Session "failure of native action $action" $tuned $true
-    }
+    [SimulatedSession]::FailedAction = 4163
+    Test-Session 'failed client setter only skips its notification' ($normal + @($client, $window, $notifyWindow)) $true
+    [SimulatedSession]::FailedAction = 73
+    Test-Session 'failed window setter only skips its notification' ($normal + @($client, $notifyClient, $window)) $true
     [SimulatedSession]::FailedAction = 0
+    foreach ($action in 4163, 73) {
+        [SimulatedSession]::FailedNotification = $action
+        Test-Session "notification failure for action $action" $tuned $true
+    }
+    [SimulatedSession]::FailedNotification = 0
 
     $directory = New-Item -ItemType Directory -Path (Join-Path $profile 'RDPWrapKit') -Force
     $null = New-Item -ItemType File -Path (Join-Path $directory.FullName 'disable-session-optimization')
@@ -95,6 +110,16 @@ try {
     Write-Output 'PASS opted-out PowerShell file entry point'
     $env:LOCALAPPDATA = Join-Path $profile 'other-user'
     Test-Session 'another interactive user still receives tuning' $tuned
+
+    if ($env:OS -eq 'Windows_NT') {
+        foreach ($action in 4163, 73) {
+            if (-not [RdpWrapKit.SessionApi]::SendNotifyMessageW([IntPtr]65535, 26, [IntPtr]$action, [IntPtr]::Zero)) {
+                throw "Windows rejected WM_SETTINGCHANGE for action $action."
+            }
+            $passed++
+            Write-Output "PASS native Windows notification for action $action"
+        }
+    }
 } finally {
     $env:LOCALAPPDATA = $oldLocalAppData
     if (Test-Path -LiteralPath $profile) { Remove-Item -LiteralPath $profile -Recurse -Force }

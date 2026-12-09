@@ -25,6 +25,9 @@ namespace RdpWrapKit {
 
         [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
         public static extern bool SystemParametersInfoW(uint action, uint size, ref AnimationInfo value, uint flags);
+
+        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+        public static extern bool SendNotifyMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     }
 }
 '@ -ErrorAction Stop
@@ -52,13 +55,23 @@ function Invoke-RdpSessionOptimization {
     }
 
     # Apply both settings with zero profile flags, even if one effect is unavailable.
-    $clientAnimation = $api::SystemParametersInfoW(0x1043, 0, [IntPtr]::Zero, 0) # SPI_SETCLIENTAREAANIMATION
+    $broadcast = [IntPtr]0xffff # HWND_BROADCAST
+    $settingChange = 0x001A # WM_SETTINGCHANGE
+    $setClientAnimation = 0x1043 # SPI_SETCLIENTAREAANIMATION
+    $setWindowAnimation = 0x0049 # SPI_SETANIMATION
+    $clientAnimation = $api::SystemParametersInfoW($setClientAnimation, 0, [IntPtr]::Zero, 0)
+    if ($clientAnimation) {
+        $clientAnimation = $api::SendNotifyMessageW($broadcast, $settingChange, [IntPtr]$setClientAnimation, [IntPtr]::Zero)
+    }
     $info = New-Object RdpWrapKit.AnimationInfo
     $info.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($info)
     $info.iMinAnimate = 0
-    $windowAnimation = $api::SystemParametersInfoW(0x0049, $info.cbSize, [ref]$info, 0) # SPI_SETANIMATION
+    $windowAnimation = $api::SystemParametersInfoW($setWindowAnimation, $info.cbSize, [ref]$info, 0)
+    if ($windowAnimation) {
+        $windowAnimation = $api::SendNotifyMessageW($broadcast, $settingChange, [IntPtr]$setWindowAnimation, [IntPtr]::Zero)
+    }
     if (-not ($clientAnimation -and $windowAnimation)) {
-        throw "Could not apply all RDP session effects (client area=$clientAnimation, minimize/maximize=$windowAnimation)."
+        throw "Could not apply and announce all RDP session effects (client area=$clientAnimation, minimize/maximize=$windowAnimation)."
     }
 }
 

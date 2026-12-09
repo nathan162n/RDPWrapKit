@@ -1,4 +1,3 @@
-; Keep the executable script in Program Files even if Setup receives a custom /DIR.
 #ifndef SessionScriptDir
   #define SessionScriptDir "{commonpf64}\RDPWrapKit"
 #endif
@@ -10,6 +9,7 @@
 #endif
 
 [Files]
+; Keep the executable script in Program Files even if Setup receives a custom /DIR.
 Source: "{#ExtractFilePath(__PATHFILENAME__)}Optimize-RdpSession.ps1"; DestDir: "{#SessionScriptDir}"; Flags: ignoreversion; Check: ShouldInstallSessionTask
 
 [Code]

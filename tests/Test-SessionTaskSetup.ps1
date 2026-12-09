@@ -22,9 +22,15 @@ function Check([bool] $Condition, [string] $Name) {
     Write-Output "PASS $Name"
 }
 function Run-Setup([string] $Exe, [string[]] $Options = @(), [switch] $ExpectFailure) {
-    $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') + $Options
-    $process = Start-Process -FilePath $Exe -ArgumentList $options -Wait -PassThru
-    if (($process.ExitCode -ne 0) -ne $ExpectFailure.IsPresent) { throw "$Exe exited with $($process.ExitCode)" }
+    $log = [IO.Path]::GetTempFileName()
+    try {
+        $options = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="{0}"' -f $log)) + $Options
+        $process = Start-Process -FilePath $Exe -ArgumentList $options -Wait -PassThru
+        if (($process.ExitCode -ne 0) -ne $ExpectFailure.IsPresent) {
+            Get-Content -LiteralPath $log
+            throw "$Exe exited with $($process.ExitCode)"
+        }
+    } finally { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
 }
 if ((Find-Task) -or (Test-Path -LiteralPath $directory)) { throw 'Test installation already exists.' }
 try {

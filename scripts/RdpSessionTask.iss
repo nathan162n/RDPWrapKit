@@ -94,7 +94,12 @@ begin
   Action.Arguments := '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + ScriptPath + '"';
   // TASK_CREATE_OR_UPDATE, TASK_LOGON_GROUP. No account password is stored.
   Operation := 'register the definition for the interactive group';
-  Root.RegisterTaskDefinition(SessionTaskName, Definition, 6, InteractiveGroupSid, Null, 4);
+  try
+    Root.RegisterTaskDefinition(SessionTaskName, Definition, 6, InteractiveGroupSid, Unassigned, 4, '');
+  except
+    Log('Task Scheduler rejected this definition: ' + Definition.XmlText);
+    RaiseLastException;
+  end;
 end;
 
 procedure RemoveSessionTask;

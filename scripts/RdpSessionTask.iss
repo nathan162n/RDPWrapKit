@@ -47,7 +47,8 @@ end;
 procedure ConfigureSessionTask(Remove: Boolean; var Operation: string);
 var
   Service, Root, Existing, Definition, Principal, Settings, Triggers, Trigger, Actions, Action: Variant;
-  ScriptPath, HostPath, TaskXml, XmlFile: string;
+  FileSystem, XmlStream: Variant;
+  ScriptPath, HostPath, XmlFile: string;
   ExitCode: Integer;
 begin
   Operation := 'connect to Task Scheduler';
@@ -95,12 +96,15 @@ begin
   Action.Arguments := '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + ScriptPath + '"';
   // schtasks imports the definition using its group principal and default task security.
   Operation := 'write the task definition';
-  TaskXml := Definition.XmlText;
-  StringChangeEx(TaskXml, 'encoding="UTF-16"', 'encoding="UTF-8"', False);
   XmlFile := ExpandConstant('{tmp}\RDPWrapKit-SessionTask.xml');
   try
-    if not SaveStringToFile(XmlFile, Utf8Encode(TaskXml), False) then
-      RaiseException('Could not write ' + XmlFile);
+    FileSystem := CreateOleObject('Scripting.FileSystemObject');
+    XmlStream := FileSystem.CreateTextFile(XmlFile, True, True); // UTF-16LE with BOM, matching XmlText.
+    try
+      XmlStream.Write(Definition.XmlText);
+    finally
+      XmlStream.Close;
+    end;
     Operation := 'register the definition for the interactive group';
     if not ExecAndLogOutput(ExpandConstant('{sys}\schtasks.exe'),
       '/Create /TN "' + SessionTaskName + '" /XML "' + XmlFile + '" /F',
